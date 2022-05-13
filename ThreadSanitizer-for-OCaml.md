@@ -53,6 +53,7 @@ Work items
 
 - Anmol and Francois: In the OCaml run-time system values can change address which means that the run-time library looses track of any relations. If there is a race on such a value with two accesses happening before/after such an address change, this could mean that the race is not detected. This can be caused by a GC promotion from the minor to the major heap.
   - Sadiq: Since a global lock is taken during garbage collections, there should be no data race in this situation.
+  - For TSan to take it into account, however, we will need to selectively instrument the runtime.
 - Jan: What happens when a heap memory location is reclaimed and reused for a new value? Does this potentially cause false alarms?
   - Olivier: Not as long as TSan can establish a happens-before relation between accesses to the old value and accesses to the new value. For this we need to make sure that TSan considers collections as a synchronization event.
 - Instrumentation is based on `__tsan_func_entry` and `__tsan_func_exit`. Do tail-calls require special TSan treatment?
