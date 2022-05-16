@@ -59,6 +59,51 @@ Work items
 - Instrumentation is based on `__tsan_func_entry` and `__tsan_func_exit`. Do tail-calls require special TSan treatment?
 - `Lazy` values gets special treatment in the compiler: they have internal state and are short-circuited once they have been forced. Do they need special TSan treatment?
 - TSan may report false positives when the synchronization falls outside the synchronization primitives that the race detector understands (see, e.g., ThreadSanitizer paper sec.6.4). We should therefore make sure that OCaml 5.0's most common synchronization primitives are understood.
+  **Example:** TSan correctly reports no data race on this code:
+  ```ocaml
+  type t = { mutable x : int }
+
+  let v = { x = 0 }
+
+  let sem = Semaphore.Binary.make false
+
+  let _ =
+    let t1 = Domain.spawn (fun () ->
+      v.x <- 10;
+      Semaphore.Binary.release sem;
+      Unix.sleep 1)
+    in
+    let t2 =
+      Domain.spawn (fun () ->
+          (*Semaphore.Binary.acquire sem;*)
+          ignore (Sys.opaque_identity v.x);
+          Unix.sleep 1)
+    in
+    ignore @@ List.map Domain.join [t1; t2]
+  ```
+  but incorrectly reports one on the same code, synchronized using an atomic boolean:
+  ```ocaml
+  type t = { mutable x : int }
+
+  let v = { x = 0 }
+
+  let v_modified = Atomic.make false
+
+  let _ =
+    let t1 = Domain.spawn (fun () ->
+      v.x <- 10;
+      Atomic.set v_modified true;
+      Unix.sleep 1)
+    in
+    let t2 =
+      Domain.spawn (fun () ->
+          while not (Atomic.get v_modified) do () done;
+          ignore (Sys.opaque_identity v.x);
+          Unix.sleep 1)
+    in
+
+    ignore @@ List.map Domain.join [t1; t2]
+  ```
 
 Caveats
 -------
