@@ -104,6 +104,7 @@ Work items
 
     ignore @@ List.map Domain.join [t1; t2]
   ```
+  This is because to establish the happens-before relation between the write and read to `v`, one needs to observe that `v` is only read when `v` becomes true, which happens only after the write. But TSan instrumentation only knows about the memory locations, not about their contents nor about conditions in the program.
 
 Caveats
 -------
