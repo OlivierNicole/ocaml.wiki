@@ -40,7 +40,7 @@ Anmol's work has been taken up by Olivier (@OlivierNicole).
 Work items
 ----------
 
-- Get TSan running smoothly for pure OCaml code
+- Get TSan running smoothly for pure OCaml code (**in progress**)
 - Instrumentation of atomic variables (**in progress**)
 - Address and/or decide on the below challenges
 - Measure overhead of approach. We expect the overhead to be significantly lower than, e.g., Go or C/C++ where mutability is the default.
