@@ -3,8 +3,8 @@ Google is behind LLVM's ThreadSanitizer, an effective approach to locate data ra
 - to keep the run-time and instrumentation overhead as low as possible
 
 
-Background and status
----------------------
+Background
+----------
 
 There are two components to ThreadSanitizer (TSan):
 1. **A run-time library** to track accesses to shared data and report races
@@ -20,6 +20,40 @@ A data race is reported every time two memory accesses are made to overlapping m
 - there is no established happens-before relation between them.
 
 The run-time library is reusable across different programming languages (C,C++,Go, ...). Overall the task is therefore primarily no.2 above - and adjusting the effort to fit specifics of OCaml and its run-time system.
+
+Trying it out
+-------------
+
+**The current prototype still has shortcomings; in addition, its interface is still subject to changes.**
+
+Install the compiler with ThreadSanitizer instrumentation in a new opam switch:
+```
+opam update
+opam switch create tsan --empty
+opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git
+opam pin add ocaml-variants.5.0.1+tsan git+https://github.com/OlivierNicole/ocaml#tsan
+```
+
+Then, to run your programs with ThreadSanitizer instrumentation, you need to pass three options to `ocamlopt`:
+- `-tsan` to enable the instrumentation pass
+- `-runtime-variant d` to link the executables with the debug runtime (the default runtime is not instrumented)
+- When linking, use `-cclib -fsanitize=thread` to instruct the linker to link with the ThreadSanitizer runtime.
+C stubs can be instrumented by passing `-fsanitize=thread` to GCC or clang.
+
+If you use Dune, these settings can be grouped in a Dune profile by adding the following to your `dune-workspace`:
+```
+(lang dune 3.0)
+(env
+ (tsan
+  (ocamlopt_flags (:standard -tsan))
+  (flags (:standard -runtime-variant d))
+  (link_flags (-cclib -fsanitize=thread))
+  (c_flags -fsanitize=thread)))
+```
+Then you only need to select this profile, e.g. `dune exec --profile tsan myexecutable.exe` or `dune runtest --profile tsan`.
+
+Status
+------
 
 For OCaml there have been two supplementary efforts - ideally these should be combined:
 
@@ -37,15 +71,22 @@ Briefly, Anmol's prototype
 
 Anmol's work has been taken up by Olivier (@OlivierNicole).
 
+As of now, memory accesses are properly instrumented and running with ThreadSanitizer already allows to detect data races. The observed slowdown is about 6-7x.
+
+Remaining pitfalls are:
+- Backtrace reporting is tricky to implement correctly as it relies on the compiler inserting calls to `__tsan_func_entry()` and `__tsan_func_exit` at the right places, which is hard to do in the presence of tail calls, exceptions and effects. For this reason, for the moment those calls are not emitted except in the C runtime. The consequence is that in data race reports, the second backtrace show (the “previous” backtrace) is incomplete (only shows C locations) and may be incorrect.
+- Some data race reports concern the runtime and not the responsability of the programmer. It is very hard to eliminate all the reports in the runtime (see [ocaml#11040](https://github.com/ocaml/ocaml/issues/11040)). For this reason, in the future we may want to silence these reports by default.
+
+
 Work items
 ----------
 
-- Get TSan running smoothly for pure OCaml code (**in progress**)
-- Instrumentation of atomic variables (**in progress**)
+- Get TSan running smoothly for pure OCaml code :heavy_check_mark: 
+- Instrumentation of atomic variables :heavy_check_mark: 
 - Address and/or decide on the below challenges
-- Measure overhead of approach. We expect the overhead to be significantly lower than, e.g., Go or C/C++ where mutability is the default.
-- Test approach on larger code bases
-- Extend to support TSan-instrumented C-code called through the FFI
+- Measure overhead of approach. We expect the overhead to be significantly lower than, e.g., Go or C/C++ where mutability is the default. :heavy_check_mark: *(Overhead has been evaluated to roughly 6-7x.*)
+- Test approach on larger code bases (**in progress**)
+- Extend to support TSan-instrumented C-code called through the FFI :heavy_check_mark: *(Works pretty much out of the box)*
 - Extend with a suppression mechanism that disables tracking or silences warnings for selected parts of the code (similar to the C TSan)
 - Extend to bytecode interpreter (not a priority ATM)
 
