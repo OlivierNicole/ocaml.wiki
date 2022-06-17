@@ -26,12 +26,13 @@ Trying it out
 
 **The current prototype still has shortcomings; in addition, its interface is still subject to changes.**
 
-Install the compiler with ThreadSanitizer instrumentation in a new opam switch:
+Install the compiler with ThreadSanitizer instrumentation in a new opam switch. **Please note:** I only tested this with the clang C compiler (i.e. `clang` in your PATH, and no `gcc`), although GCC should theoretically work ThreadSanitizer too.
 ```
 opam update
 opam switch create tsan --empty
+eval $(opam env --switch=tsan)
 opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git
-opam pin add ocaml-variants.5.0.1+tsan git+https://github.com/OlivierNicole/ocaml#tsan
+opam pin add ocaml-variants.5.1.0+tsan git+https://github.com/OlivierNicole/ocaml#tsan
 ```
 
 Then, to run your programs with ThreadSanitizer instrumentation, you need to pass three options to `ocamlopt`:
@@ -42,7 +43,6 @@ C stubs can be instrumented by passing `-fsanitize=thread` to GCC or clang.
 
 If you use Dune, these settings can be grouped in a Dune profile by adding the following to your `dune-workspace`:
 ```
-(lang dune 3.0)
 (env
  (tsan
   (ocamlopt_flags (:standard -tsan))
