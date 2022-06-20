@@ -52,6 +52,114 @@ If you use Dune, these settings can be grouped in a Dune profile by adding the f
 ```
 Then you only need to select this profile, e.g. `dune exec --profile tsan myexecutable.exe` or `dune runtest --profile tsan`.
 
+Examples
+--------
+
+### A simple race
+
+The simplest of data races can be created by having two accesses to the same mutable location, one of them being a write:
+```ocaml
+type t = { mutable x : int }
+
+let v = { x = 0 }
+
+let () =
+  let t1 = Domain.spawn (fun () -> v.x <- 10; Unix.sleep 1) in
+  let t2 = Domain.spawn (fun () -> ignore (Sys.opaque_identity v.x); Unix.sleep 1) in
+  Domain.join t1;
+  Domain.join t2
+```
+The `Sys.opaque_identity` is here to prevent the compiler from optimizing away the read of `v.x`.
+
+Running this program with ThreadSanitizer instrumentation will output the following report:
+```
+WARNING: ThreadSanitizer: data race (pid=502344)
+  Read of size 8 at 0x7fc0b15fe458 by thread T4 (mutexes: write M0):
+    #0 camlDune__exe__Simple_race__fun_600 /workspace_root/simple_race.ml:7 (simple_race.exe+0x51e9b1)
+    #1 caml_callback ??:? (simple_race.exe+0x5777f0)
+    #2 domain_thread_func domain.c:? (simple_race.exe+0x57b8fc)
+
+  Previous write of size 8 at 0x7fc0b15fe458 by thread T1 (mutexes: write M1):
+    #0 camlDune__exe__Simple_race__fun_596 /workspace_root/simple_race.ml:6 (simple_race.exe+0x51e971)
+    #1 caml_callback ??:? (simple_race.exe+0x5777f0)
+    #2 domain_thread_func domain.c:? (simple_race.exe+0x57b8fc)
+
+  Mutex M0 (0x0000019c9598) created at:
+    #0 pthread_mutex_init ??:? (simple_race.exe+0x488344)
+    #1 caml_plat_mutex_init ??:? (simple_race.exe+0x5a83e2)
+    #2 caml_init_domains ??:? (simple_race.exe+0x57a6e9)
+    #3 caml_init_gc ??:? (simple_race.exe+0x58da25)
+    #4 caml_startup_common ??:? (simple_race.exe+0x5b9b15)
+    #5 caml_main ??:? (simple_race.exe+0x5b9d0b)
+    #6 main ??:? (simple_race.exe+0x59bfb9)
+
+  Mutex M1 (0x0000019c9480) created at:
+    #0 pthread_mutex_init ??:? (simple_race.exe+0x488344)
+    #1 caml_plat_mutex_init ??:? (simple_race.exe+0x5a83e2)
+    #2 caml_init_domains ??:? (simple_race.exe+0x57a6e9)
+    #3 caml_init_gc ??:? (simple_race.exe+0x58da25)
+    #4 caml_startup_common ??:? (simple_race.exe+0x5b9b15)
+    #5 caml_main ??:? (simple_race.exe+0x5b9d0b)
+    #6 main ??:? (simple_race.exe+0x59bfb9)
+
+  Thread T4 (tid=502383, running) created by main thread at:
+    #0 pthread_create ??:? (simple_race.exe+0x463f7f)
+    #1 caml_domain_spawn ??:? (simple_race.exe+0x57b396)
+    #2 caml_c_call ??:? (simple_race.exe+0x5ba27e)
+    #3 caml_main ??:? (simple_race.exe+0x5b9d0b)
+    #4 main ??:? (simple_race.exe+0x59bfb9)
+
+  Thread T1 (tid=502380, running) created by main thread at:
+    #0 pthread_create ??:? (simple_race.exe+0x463f7f)
+    #1 caml_domain_spawn ??:? (simple_race.exe+0x57b396)
+    #2 caml_c_call ??:? (simple_race.exe+0x5ba27e)
+    #3 caml_main ??:? (simple_race.exe+0x5b9d0b)
+    #4 main ??:? (simple_race.exe+0x59bfb9)
+
+SUMMARY: ThreadSanitizer: data race /workspace_root/simple_race.ml:7 in camlDune__exe__Simple_race__fun_600
+==================
+ThreadSanitizer: reported 1 warnings
+```
+If the mutable field is replaced with an `Atomic` reference, the warning disappears:
+```ocaml
+let v = Atomic.make 0
+
+let () =
+  let t1 = Domain.spawn (fun () -> Atomic.set v 10; Unix.sleep 1) in
+  let t2 = Domain.spawn (fun () ->
+      ignore (Sys.opaque_identity (Atomic.get v)); Unix.sleep 1) in
+  Domain.join t1;
+  Domain.join t2
+```
+
+### Synchronization using an atomic variable
+
+Synchronizing the two accesses above by busy-waiting on an atomic boolean will be detected by ThreadSanitizer and no data race will be reported:
+```ocaml
+type t = { mutable x : int }
+
+let v = { x = 0 }
+
+let v_modified = Atomic.make false
+
+let () =
+  let t1 =
+    Domain.spawn (fun () ->
+        v.x <- 10;
+        Atomic.set v_modified true;
+        Unix.sleep 1)
+  in
+  let t2 =
+    Domain.spawn (fun () ->
+        while not (Atomic.get v_modified) do () done;
+        ignore (Sys.opaque_identity v.x);
+        Unix.sleep 1)
+  in
+  Domain.join t1;
+  Domain.join t2
+```
+More efficiently, such synchronization can be implemented using a `Mutex.t` with the same result.
+
 Status
 ------
 
